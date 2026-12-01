@@ -1,0 +1,229 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Panel del gritón · Lotería</title>
+<style>
+  :root { --fondo: #131c27; --panel: #1d2a39; --texto: #eef3f8; --apagado: #90a2b8;
+          --oro: #f5b942; --verde: #2fbf71; --rojo: #b8322a; --base: #2a3a50; }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  body { margin: 0; background: var(--fondo); color: var(--texto); font-family: system-ui, "Segoe UI", sans-serif; }
+  header { background: var(--rojo); padding: 14px 18px; font-weight: 800; letter-spacing: .05em; }
+  main { max-width: 1100px; margin: 0 auto; padding: 16px; display: grid; gap: 14px; grid-template-columns: 1fr; }
+  @media (min-width: 900px) { main { grid-template-columns: 360px 1fr; } }
+  .panel { background: var(--panel); border-radius: 14px; padding: 16px; }
+  h2 { font-size: 1rem; text-transform: uppercase; letter-spacing: .05em; margin: 0 0 12px; color: var(--oro); }
+  label { display: block; font-size: .85rem; color: var(--apagado); margin: 10px 0 4px; }
+  input, select { width: 100%; padding: 10px; border-radius: 8px; border: 0; background: #0f1823; color: var(--texto); font: inherit; }
+  button { padding: 12px 14px; border: 0; border-radius: 10px; font: inherit; font-weight: 800; cursor: pointer; color: #fff; }
+  .btn-verde { background: var(--verde); }
+  .btn-rojo { background: var(--rojo); }
+  .btn-base { background: var(--base); }
+  .fila { display: flex; gap: 8px; flex-wrap: wrap; }
+  .fila > * { flex: 1; min-width: 120px; }
+  .apagado { color: var(--apagado); font-size: .9rem; }
+  .error { color: #ff8a80; font-weight: 700; }
+  .lista button { display: block; width: 100%; text-align: left; background: var(--base); color: var(--texto); margin-bottom: 6px; font-weight: 600; }
+  .lista button.activo { outline: 2px solid var(--oro); }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; }
+  .chip { background: var(--base); border-radius: 999px; padding: 4px 10px; font-size: .85rem; }
+  .chip.nueva { background: var(--oro); color: #000; font-weight: 700; }
+  .tabla { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+  .celda { background: var(--base); border-radius: 8px; padding: 8px 4px; font-size: .8rem; font-weight: 700; text-align: center; min-height: 64px; }
+  .celda.marcada { background: var(--verde); }
+  .celda.cantada { outline: 2px solid var(--oro); }
+  .premio { display: flex; justify-content: space-between; padding: 6px 0; border-bottom: 1px dashed #2a3a50; }
+  .premio strong { color: var(--oro); }
+</style>
+</head>
+<body>
+<header>🎴 PANEL DEL GRITÓN</header>
+
+<section id="login" class="panel" style="margin: 16px auto; max-width: 420px;">
+  <h2>Entrar</h2>
+  <label for="clave">Contraseña del gritón</label>
+  <div class="fila">
+    <input id="clave" type="password" autocomplete="current-password">
+    <button id="btn-login" class="btn-verde">Entrar</button>
+  </div>
+  <p id="error-login" class="error"></p>
+</section>
+
+<main id="panel" hidden>
+  <div>
+    <section class="panel">
+      <h2>Ronda</h2>
+      <div id="estado" class="apagado">—</div>
+      <label for="modo">Modo de juego</label>
+      <select id="modo">
+        <option value="llena">Tabla llena</option>
+        <option value="linea">Línea (horizontal, vertical o diagonal)</option>
+        <option value="esquinas">Cuatro esquinas</option>
+        <option value="centro">Centrito</option>
+        <option value="marco">Marco</option>
+        <option value="mixto">Todas juntas (llena, línea, cuatro esquinas y centro)</option>
+      </select>
+      <label for="intervalo">Segundos entre cartas (1 a 60)</label>
+      <input id="intervalo" type="number" min="1" max="60" value="5">
+      <div class="fila" style="margin-top: 12px;">
+        <button id="btn-guardar" class="btn-base">Guardar</button>
+      </div>
+      <div class="fila" style="margin-top: 12px;">
+        <button id="btn-empezar" class="btn-verde">▶ Empezar ronda</button>
+        <button id="btn-terminar" class="btn-rojo">■ Terminar</button>
+      </div>
+      <p id="mensaje" class="apagado"></p>
+    </section>
+
+    <section class="panel" style="margin-top: 14px;">
+      <h2>Figuras ganadas</h2>
+      <div id="premios"></div>
+    </section>
+  </div>
+
+  <div style="display: grid; gap: 14px;">
+    <section class="panel">
+      <h2>Jugadores conectados</h2>
+      <div id="jugadores" class="lista"></div>
+    </section>
+
+    <section class="panel">
+      <h2 id="tabla-titulo">Tabla del jugador</h2>
+      <div id="tabla" class="tabla"></div>
+      <p id="tabla-info" class="apagado"></p>
+    </section>
+
+    <section class="panel">
+      <h2>Cartas que ya salieron <span id="contador" class="apagado"></span></h2>
+      <div id="cantadas" class="chips"></div>
+    </section>
+  </div>
+</main>
+
+<script>
+  // Datos de las cartas: el servidor los incluye al servir la página.
+  const CARTAS = /*CARTAS_JSON*/{};
+  const NOMBRE_FIGURA = { llena: "LLENA", linea: "LÍNEA", esquinas: "CUATRO ESQUINAS",
+                          centro: "CENTRITO", marco: "MARCO" };
+  let clave = sessionStorage.getItem("loteria_clave") || "";
+  let seleccion = null;
+  const $ = id => document.getElementById(id);
+
+  async function api(ruta, datos) {
+    const r = await fetch(ruta, {
+      method: datos ? "POST" : "GET",
+      headers: { "Content-Type": "application/json", "X-Clave": clave },
+      body: datos ? JSON.stringify(datos) : undefined,
+      cache: "no-store"
+    });
+    if (r.status === 401) throw new Error("clave");
+    return r.json();
+  }
+
+  async function entrar() {
+    clave = $("clave").value;
+    $("error-login").textContent = "";
+    try {
+      await api("/api/admin/estado");
+      sessionStorage.setItem("loteria_clave", clave);
+      $("login").hidden = true;
+      $("panel").hidden = false;
+      refrescar();
+      setInterval(refrescar, 2000);
+    } catch (e) {
+      clave = "";
+      $("error-login").textContent = "Contraseña incorrecta.";
+    }
+  }
+
+  async function refrescar() {
+    let e;
+    try { e = await api("/api/admin/estado"); }
+    catch (err) { $("mensaje").textContent = "Se perdió la sesión. Recarga y vuelve a entrar."; return; }
+    $("estado").textContent = e.en_juego ? "Ronda " + e.ronda + " en curso" : "Sin ronda en curso";
+    $("contador").textContent = e.cantadas.length ? e.cantadas.length + "/54" : "";
+    if (document.activeElement !== $("modo")) $("modo").value = e.modo;
+    if (document.activeElement !== $("intervalo")) $("intervalo").value = e.intervalo;
+    $("btn-empezar").disabled = e.en_juego || e.jugadores.length === 0;
+    $("btn-guardar").disabled = e.en_juego;
+    $("btn-terminar").disabled = !e.en_juego;
+    pintarJugadores(e.jugadores);
+    pintarPremios(e.premios);
+    pintarCantadas(e.cantadas);
+    if (seleccion) pintarTabla(seleccion);
+  }
+
+  function pintarJugadores(nombres) {
+    const cont = $("jugadores");
+    cont.innerHTML = "";
+    if (!nombres.length) { cont.innerHTML = '<p class="apagado">Nadie conectado todavía.</p>'; }
+    for (const n of nombres) {
+      const b = document.createElement("button");
+      b.textContent = n;
+      if (n === seleccion) b.className = "activo";
+      b.onclick = () => { seleccion = n; pintarTabla(n); refrescar(); };
+      cont.appendChild(b);
+    }
+  }
+
+  function pintarPremios(premios) {
+    const cont = $("premios");
+    cont.innerHTML = "";
+    for (const f of Object.keys(NOMBRE_FIGURA)) {
+      const fila = document.createElement("div");
+      fila.className = "premio";
+      const a = document.createElement("span"); a.textContent = NOMBRE_FIGURA[f];
+      const b = document.createElement("strong"); b.textContent = premios[f] || "—";
+      fila.append(a, b); cont.appendChild(fila);
+    }
+  }
+
+  function pintarCantadas(ids) {
+    const cont = $("cantadas");
+    cont.innerHTML = "";
+    ids.slice().reverse().forEach((id, i) => {
+      const c = document.createElement("span");
+      c.className = "chip" + (i === 0 ? " nueva" : "");
+      c.textContent = id + ". " + CARTAS[id][0];
+      cont.appendChild(c);
+    });
+  }
+
+  async function pintarTabla(nombre) {
+    $("tabla-titulo").textContent = "Tabla de " + nombre;
+    const d = await api("/api/admin/tabla?nombre=" + encodeURIComponent(nombre));
+    const cont = $("tabla");
+    cont.innerHTML = "";
+    if (!d.tabla) { $("tabla-info").textContent = "Todavía no tiene tabla (empieza una ronda)."; return; }
+    $("tabla-info").textContent = "Marcadas: " + d.marcadas.length + " · Falsas: " + d.falsas;
+    for (const fila of d.tabla) for (const id of fila) {
+      const c = document.createElement("div");
+      c.className = "celda" + (d.marcadas.includes(id) ? " marcada" : "");
+      c.textContent = id + "\n" + CARTAS[id][0];
+      c.style.whiteSpace = "pre-line";
+      cont.appendChild(c);
+    }
+  }
+
+  $("btn-login").onclick = entrar;
+  $("clave").addEventListener("keydown", e => { if (e.key === "Enter") entrar(); });
+  $("btn-guardar").onclick = async () => {
+    const r = await api("/api/admin/configurar", { modo: $("modo").value, intervalo: Number($("intervalo").value) });
+    $("mensaje").textContent = r.ok ? "Configuración guardada." : r.motivo;
+  };
+  $("btn-empezar").onclick = async () => {
+    const r = await api("/api/admin/empezar", {});
+    $("mensaje").textContent = r.ok ? "Ronda iniciada." : "No se pudo: revisa que haya jugadores y que no haya ronda.";
+    refrescar();
+  };
+  $("btn-terminar").onclick = async () => {
+    await api("/api/admin/terminar", {});
+    $("mensaje").textContent = "Ronda terminándose…";
+  };
+
+  if (clave) entrar();
+</script>
+</body>
+</html>

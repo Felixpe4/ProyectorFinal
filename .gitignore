@@ -1,0 +1,5 @@
+__pycache__/
+*.csv
+*.zip
+*.log
+loteria_gui.py.bak

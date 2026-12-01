@@ -311,6 +311,7 @@
     $("entrada").hidden = true;
     $("juego").hidden = false;
     $("quien").textContent = "Tu tabla · " + nombre;
+    sessionStorage.setItem("loteria_sesion", JSON.stringify({ token: token, nombre: nombre }));
     conectar();
   }
 
@@ -483,6 +484,28 @@
       cont.appendChild(b);
     }
   }
+
+  // Si la página se recargó, retoma la sesión guardada (si el gritón aún no la soltó).
+  (function retomar() {
+    let s = null;
+    try { s = JSON.parse(sessionStorage.getItem("loteria_sesion") || "null"); } catch (e) {}
+    if (!s) return;
+    token = s.token; nombre = s.nombre;
+    fetch("/api/mensajes?token=" + encodeURIComponent(token) + "&espera=0", { cache: "no-store" })
+      .then(r => {
+        if (!r.ok) { sessionStorage.removeItem("loteria_sesion"); return null; }
+        return r.json();
+      })
+      .then(lista => {
+        if (!lista) return;
+        $("entrada").hidden = true;
+        $("juego").hidden = false;
+        $("quien").textContent = "Tu tabla · " + nombre;
+        for (const m of lista) procesar(m);
+        conectar();
+      })
+      .catch(() => {});
+  })();
 
   $("btn-entrar").onclick = entrar;
   $("nombre").addEventListener("keydown", e => { if (e.key === "Enter") entrar(); });

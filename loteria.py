@@ -1,3 +1,6 @@
+#Felix Balderrama Felipe de Jesus
+#Ruiz Estrella Victor Josue
+#Este programa es un juego de loteria en linea multijugador.
 """
 loteria.py — Lotería Mexicana multijugador en red
 Proyecto final de Programación 1
@@ -38,6 +41,7 @@ import http.server
 import queue
 import urllib.parse
 import time
+import hmac
 import uuid
 from collections import Counter
 from datetime import datetime
@@ -345,6 +349,42 @@ class ServidorLoteria:
         self.corriendo = True
         self.sock = None
 
+    # ---------- panel de control del gritón (en la nube) ----------
+    def estado_admin(self):
+        with self.candado:
+            return {"modo": self.modo, "intervalo": self.intervalo, "ronda": self.ronda,
+                    "en_juego": self.en_juego, "jugadores": list(self.jugadores),
+                    "cantadas": list(self.cantadas), "premios": dict(self.premios)}
+
+    def tabla_admin(self, nombre):
+        with self.candado:
+            jugador = self.jugadores.get(nombre)
+            if jugador is None or jugador.tabla is None:
+                return {"tabla": None}
+            return {"tabla": jugador.tabla.a_lista(),
+                    "marcadas": jugador.tabla.marcadas_ids(),
+                    "falsas": jugador.falsas}
+
+    def configurar_admin(self, datos):
+        if self.en_juego:
+            return {"ok": False, "motivo": "Hay una ronda en curso."}
+        if datos.get("modo") in MODOS:
+            self.modo = datos["modo"]
+        try:
+            self.intervalo = min(60.0, max(1.0, float(datos.get("intervalo", self.intervalo))))
+        except (TypeError, ValueError):
+            pass
+        return {"ok": True}
+
+    def empezar_admin(self):
+        if self.en_juego or not self.jugadores:
+            return False
+        if self.hilo_ronda and self.hilo_ronda.is_alive():
+            return False
+        self.hilo_ronda = threading.Thread(target=self.jugar_ronda, daemon=True)
+        self.hilo_ronda.start()
+        return True
+
     def crear_jugador(self, conexion, direccion, nombre):
         """Jugador de consola (con socket) o de navegador (sin socket)."""
         if conexion is None:
@@ -359,6 +399,11 @@ class ServidorLoteria:
         with open(RUTA_HTML, encoding="utf-8") as archivo:
             pagina = archivo.read().replace("/*CARTAS_JSON*/{}",
                                             json.dumps(CARTAS, ensure_ascii=False))
+
+        ruta_admin = os.path.join(os.path.dirname(RUTA_HTML), "panel_admin.html")
+        with open(ruta_admin, encoding="utf-8") as archivo:
+            pagina_admin = archivo.read().replace("/*CARTAS_JSON*/{}",
+                                                  json.dumps(CARTAS, ensure_ascii=False))
 
         def soltar(token, jugador):
             """La conexión de eventos se cerró: el jugador sale de la partida."""
@@ -392,6 +437,10 @@ class ServidorLoteria:
                 ruta = urllib.parse.urlparse(self.path)
                 if ruta.path in ("/", "/jugar"):
                     self._responder(200, "text/html; charset=utf-8", pagina.encode("utf-8"))
+                elif ruta.path == "/admin":
+                    self._responder(200, "text/html; charset=utf-8", pagina_admin.encode("utf-8"))
+                elif ruta.path.startswith("/api/admin/"):
+                    self._admin_get(ruta)
                 elif ruta.path.startswith("/img/"):
                     self._imagen(ruta.path[5:])
                 elif ruta.path == "/api/mensajes":
@@ -408,6 +457,8 @@ class ServidorLoteria:
                     return self._json(400, {"error": "datos inválidos"})
                 if not isinstance(datos, dict):
                     return self._json(400, {"error": "datos inválidos"})
+                if ruta.path.startswith("/api/admin/"):
+                    return self._admin_post(ruta, datos)
                 if ruta.path == "/api/unirse":
                     nombre = str(datos.get("nombre", "")).strip()[:15] or "Jugador"
                     jugador = srv.registrar(None, self.client_address, nombre)
@@ -419,6 +470,33 @@ class ServidorLoteria:
                     return self._json(404, {"error": "sesión"})
                 if ruta.path == "/api/accion":
                     srv.procesar(jugador, datos)
+                    return self._json(200, {"ok": True})
+                self._json(404, {"error": "no encontrado"})
+
+            def _autorizado(self):
+                clave = self.headers.get("X-Clave", "")
+                return bool(srv.clave_admin) and hmac.compare_digest(
+                    clave.encode("utf-8"), srv.clave_admin.encode("utf-8"))
+
+            def _admin_get(self, ruta):
+                if not self._autorizado():
+                    return self._json(401, {"error": "clave incorrecta"})
+                if ruta.path == "/api/admin/estado":
+                    return self._json(200, srv.estado_admin())
+                if ruta.path == "/api/admin/tabla":
+                    nombre = urllib.parse.parse_qs(ruta.query).get("nombre", [""])[0]
+                    return self._json(200, srv.tabla_admin(nombre))
+                self._json(404, {"error": "no encontrado"})
+
+            def _admin_post(self, ruta, datos):
+                if not self._autorizado():
+                    return self._json(401, {"error": "clave incorrecta"})
+                if ruta.path == "/api/admin/configurar":
+                    return self._json(200, srv.configurar_admin(datos))
+                if ruta.path == "/api/admin/empezar":
+                    return self._json(200, {"ok": srv.empezar_admin()})
+                if ruta.path == "/api/admin/terminar":
+                    srv.fin_ronda.set()
                     return self._json(200, {"ok": True})
                 self._json(404, {"error": "no encontrado"})
 
@@ -1126,6 +1204,22 @@ def menu_interactivo():
     return ["prueba"]
 
 
+def servidor_nube():
+    """Gritón sin ventana para la nube (Railway): juego, página de jugadores y panel /admin."""
+    clave = os.environ.get("CLAVE_GRITON", "")
+    if not clave:
+        print("Falta la variable de entorno CLAVE_GRITON.")
+        sys.exit(1)
+    puerto = int(os.environ.get("PORT", PUERTO_WEB_DEFAULT))
+    srv = ServidorLoteria(PUERTO_DEFAULT, 5.0, "llena")
+    srv.clave_admin = clave
+    srv.hilo_ronda = None
+    if not srv.iniciar_web(puerto):
+        sys.exit(1)
+    print("Gritón en la nube listo. Panel en /admin")
+    threading.Event().wait()     # el proceso sigue vivo atendiendo peticiones
+
+
 def main():
     parser = argparse.ArgumentParser(description="Lotería Mexicana multijugador en red")
     sub = parser.add_subparsers(dest="rol", required=True)
@@ -1144,6 +1238,7 @@ def main():
     p_jug.add_argument("--sin-pistas", action="store_true",
                        help="No avisar cuando sale una carta de tu tabla")
 
+    sub.add_parser("servidor-web", help="Gritón sin ventana para la nube (Railway)")
     sub.add_parser("prueba", help="Correr las pruebas de control")
 
     argumentos = sys.argv[1:] or menu_interactivo()
@@ -1156,7 +1251,7 @@ def main():
         nombre = args.nombre or input("¿Cómo te llamas? ").strip() or "Jugador"
         ClienteLoteria(args.host, args.puerto, nombre, pistas=not args.sin_pistas).ejecutar()
     else:
-        pruebas()
+        servidor_nube() if args.rol == "servidor-web" else pruebas()
 
 
 if __name__ == "__main__":
