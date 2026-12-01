@@ -1,0 +1,496 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lotería Mexicana</title>
+<style>
+  :root {
+    --papel: #fff6e3; --tinta: #2b1d14; --rojo: #b8322a; --rojo-oscuro: #7a1f1a;
+    --oro: #f2b33d; --verde: #2f8f5b; --verde-suave: #cdeed9; --azul: #1f5f8b;
+    --apagado: #6b5140; --error: #b8322a;
+  }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  html, body { margin: 0; }
+  body {
+    min-height: 100vh; color: var(--tinta); font-size: 16px; overflow-x: hidden;
+    font-family: system-ui, "Segoe UI", Roboto, sans-serif;
+    background: radial-gradient(circle at top, #4a3026 0%, #24170f 70%) fixed;
+  }
+  button, input { font: inherit; }
+
+  /* Encabezado */
+  .barra {
+    position: sticky; top: 0; z-index: 10; display: flex; justify-content: space-between;
+    align-items: center; padding: 12px 18px; background: var(--rojo);
+    box-shadow: 0 3px 0 var(--rojo-oscuro); color: var(--papel);
+  }
+  .marca { font-family: Georgia, "Times New Roman", serif; font-weight: 700; font-size: 1.25rem;
+           letter-spacing: .08em; text-transform: uppercase; }
+  #estado { font-size: .85rem; opacity: .9; }
+
+  /* Tarjetas de papel */
+  .papel {
+    background: var(--papel); border: 3px solid var(--tinta); border-radius: 14px;
+    padding: 14px; box-shadow: 0 4px 0 var(--tinta); min-width: 0;
+  }
+  h2 {
+    font-family: Georgia, "Times New Roman", serif; font-size: 1.05rem; margin: 0 0 10px;
+    text-transform: uppercase; letter-spacing: .05em;
+  }
+  .apag { color: var(--apagado); font-size: .9rem; }
+  .error { color: var(--error); font-weight: 700; }
+  .fila { display: flex; gap: 8px; }
+
+  /* Botones */
+  .boton {
+    background: var(--rojo); color: var(--papel); border: 3px solid var(--tinta);
+    border-radius: 10px; padding: 12px 18px; font-weight: 800; cursor: pointer;
+    box-shadow: 0 3px 0 var(--tinta);
+  }
+  .boton:active { transform: translateY(2px); box-shadow: 0 1px 0 var(--tinta); }
+
+  /* Pantalla de entrada */
+  .entrada { max-width: 400px; margin: 10vh auto 0; text-align: center; }
+  .entrada h1 {
+    font-family: Georgia, "Times New Roman", serif; font-size: 2.2rem; color: var(--rojo);
+    margin: 4px 0 2px; letter-spacing: .06em;
+  }
+  .entrada input {
+    flex: 1; min-width: 0; padding: 14px; border: 3px solid var(--tinta); border-radius: 10px;
+    background: #fff; color: var(--tinta); font-size: 1rem;
+  }
+  .entrada .fila { margin-top: 14px; }
+
+  /* Juego */
+  .contenedor { max-width: 1100px; margin: 0 auto; padding: 14px; }
+  .actual {
+    position: sticky; top: 58px; z-index: 5; display: flex; gap: 14px; align-items: center;
+    margin-bottom: 14px; box-shadow: 0 6px 0 var(--tinta);
+  }
+  .actual .imagen { width: 116px; flex: 0 0 116px; }
+  .actual .texto { flex: 1; min-width: 0; }
+  .numero { font-size: .78rem; text-transform: uppercase; letter-spacing: .1em; color: var(--apagado); }
+  .nombre {
+    font-family: Georgia, "Times New Roman", serif; font-size: 1.6rem; font-weight: 700;
+    color: var(--rojo); line-height: 1.1; overflow-wrap: anywhere;
+  }
+  .dicho { font-style: italic; margin-top: 6px; font-size: .95rem; }
+  .reverso {
+    aspect-ratio: 5 / 8; border: 3px dashed var(--tinta); border-radius: 8px;
+    display: flex; align-items: center; justify-content: center; text-align: center;
+    font-family: Georgia, serif; font-size: 1.1rem; color: var(--apagado);
+  }
+
+  /* Cartas (imagen o, si falta, texto) */
+  .carta { display: block; min-width: 0; }
+  .carta-img {
+    display: block; width: 100%; max-width: 100%; min-width: 0; aspect-ratio: 5 / 8; object-fit: contain;
+    background: #fff; border-radius: 8px;
+  }
+  .fallback { display: none; }
+  .sin-img .carta-img { display: none; }
+  .sin-img .fallback {
+    display: flex; align-items: center; justify-content: center; text-align: center;
+    white-space: pre-line; overflow-wrap: anywhere; aspect-ratio: 5 / 8; padding: 6px;
+    background: #fff; border-radius: 8px; font-family: Georgia, serif; font-weight: 700; font-size: .85rem;
+  }
+
+  /* Diseño: una columna en celular, dos en laptop */
+  .principal { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
+  .columna { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+  /* El diseño de escritorio se define abajo (solo a partir de 900 px). */
+
+  /* Tabla del jugador */
+  .tabla { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin-bottom: 12px; }
+  .celda {
+    position: relative; background: var(--papel); border: 3px solid var(--tinta); border-radius: 10px;
+    padding: 4px; color: var(--tinta); text-align: center; cursor: pointer; min-width: 0; overflow: hidden;
+  }
+  .celda .carta-img, .celda .sin-img .fallback { border-radius: 6px; }
+  .celda .etiqueta { font-size: .72rem; font-weight: 700; line-height: 1.15; padding: 4px 1px 2px; overflow-wrap: anywhere; }
+  .celda.cantada { border-color: var(--oro); box-shadow: 0 0 0 3px var(--oro); }
+  .celda.marcada { background: var(--verde-suave); border-color: var(--verde); box-shadow: 0 0 0 3px var(--verde); }
+  .celda.marcada::after {
+    content: "✓"; position: absolute; top: 4px; right: 4px; width: 26px; height: 26px;
+    border-radius: 999px; background: var(--verde); color: #fff; font-weight: 800;
+    display: flex; align-items: center; justify-content: center; border: 2px solid var(--tinta);
+  }
+
+  /* Botones de grito */
+  .gritos { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; }
+  .gritos:empty { display: none; }
+  .gritos .boton { background: var(--oro); color: var(--tinta); font-size: 1rem; padding: 14px 8px; }
+
+  /* Ganadores de cada figura (modo mixto) */
+  .ganadores { margin-top: 12px; border: 2px dashed var(--tinta); border-radius: 10px; padding: 8px 10px; font-size: .9rem; }
+  .ganadores:empty { display: none; }
+  .fila-ganador { display: flex; justify-content: space-between; gap: 8px; padding: 3px 0; }
+  .fila-ganador strong { color: var(--rojo); overflow-wrap: anywhere; text-align: right; }
+
+  /* Historial */
+  .historial { display: flex; gap: 8px; overflow-x: auto; padding: 4px 2px 8px; }
+  .mini { flex: 0 0 62px; }
+  .mini.nueva .carta-img { outline: 3px solid var(--oro); outline-offset: 2px; }
+
+  /* Chat y avisos */
+  .fila input {
+    flex: 1; min-width: 0; padding: 12px; border: 3px solid var(--tinta); border-radius: 10px;
+    background: #fff; color: var(--tinta);
+  }
+  #avisos { max-height: 280px; overflow-y: auto; }
+  #avisos div { padding: 8px 0; border-bottom: 2px dashed #d8c3a5; }
+  #avisos .error { color: var(--error); }
+  #avisos .chat { color: var(--azul); }
+  /* ===== Laptop / escritorio: tres columnas (el celular no cambia) ===== */
+  @media (min-width: 900px) {
+    body { font-size: 17px; }
+    .barra { padding: 14px 28px; }
+    .marca { font-size: 1.5rem; }
+
+    /* Todo entra en una cuadrícula: carta actual | tabla | historial, y debajo chat | avisos */
+    .contenedor {
+      max-width: 1440px; padding: 22px 28px 32px; display: grid; gap: 20px;
+      grid-template-columns: 340px minmax(0, 1fr) 340px; grid-template-rows: auto auto; align-items: start;
+    }
+    .principal, .columna { display: contents; }
+
+    .actual {
+      grid-column: 1; grid-row: 1; position: sticky; top: 84px; margin: 0; gap: 14px;
+      flex-direction: column; text-align: center; padding: 18px;
+    }
+    .actual .imagen { width: 100%; flex: none; }
+    .actual .imagen .carta-img, .actual .imagen .reverso { width: 250px; max-width: 100%; margin: 0 auto; }
+    .actual .texto { width: 100%; }
+    .actual .nombre { font-size: 2.1rem; }
+    .actual .dicho { font-size: 1.05rem; }
+
+    /* Tabla del jugador (centro) */
+    .principal > .columna:nth-child(1) > .papel:nth-child(1) { grid-column: 2; grid-row: 1; }
+    .tabla { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+    .celda { padding: 8px; }
+    .celda .carta-img { width: 106px; height: 170px; aspect-ratio: auto; margin: 0 auto; }
+    .celda .etiqueta { font-size: .86rem; }
+    .gritos { grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); }
+
+    /* Historial (derecha, todo a la altura) */
+    .principal > .columna:nth-child(1) > .papel:nth-child(2) {
+      grid-column: 3; grid-row: 1 / span 2; max-height: calc(100vh - 130px); overflow-y: auto;
+    }
+    .historial {
+      display: grid; grid-template-columns: repeat(auto-fill, minmax(84px, 1fr)); gap: 10px;
+      overflow: visible; padding: 4px 0;
+    }
+    .mini { flex: none; width: auto; }
+
+    /* Chat (izquierda, debajo de la carta) y avisos (centro, debajo de la tabla) */
+    .principal > .columna:nth-child(2) > .papel:nth-child(1) { grid-column: 1; grid-row: 2; }
+    .principal > .columna:nth-child(2) > .papel:nth-child(2) { grid-column: 2; grid-row: 2; }
+    #avisos { max-height: 300px; }
+
+    .entrada { max-width: 480px; margin-top: 12vh; padding: 26px; }
+    .entrada h1 { font-size: 2.8rem; }
+  }
+</style>
+</head>
+<body>
+
+<header class="barra">
+  <span class="marca">🎴 Lotería</span>
+  <span id="estado"></span>
+</header>
+
+<section id="entrada" class="entrada papel">
+  <h1>LOTERÍA</h1>
+  <p class="apag">Mexicana · juego en red</p>
+  <p>Escribe tu nombre para entrar a la partida</p>
+  <div class="fila">
+    <input id="nombre" maxlength="15" placeholder="Tu nombre" autocomplete="off">
+    <button id="btn-entrar" class="boton">Entrar</button>
+  </div>
+  <p id="error-entrada" class="error"></p>
+</section>
+
+<section id="juego" hidden>
+  <div class="contenedor">
+    <div id="actual" class="papel actual">
+      <div class="imagen" id="actual-imagen"><div class="reverso">LOTERÍA</div></div>
+      <div class="texto">
+        <div id="actual-numero" class="numero"></div>
+        <div id="actual-nombre" class="nombre">Esperando la primera carta</div>
+        <div id="actual-dicho" class="dicho"></div>
+      </div>
+    </div>
+
+    <div class="principal">
+      <div class="columna">
+        <div class="papel">
+          <h2 id="quien"></h2>
+          <div id="modo" class="apag"></div>
+          <div id="tabla" class="tabla" style="margin-top: 10px;"></div>
+          <div id="gritos" class="gritos"></div>
+          <div id="ganadores" class="ganadores"></div>
+        </div>
+        <div class="papel">
+          <h2>Cartas que ya salieron <span id="contador" class="apag"></span></h2>
+          <div id="historial" class="historial"></div>
+        </div>
+      </div>
+
+      <div class="columna">
+        <div class="papel">
+          <h2>Chat</h2>
+          <form id="chat" class="fila">
+            <input id="texto" maxlength="200" placeholder="Escribe a todos" autocomplete="off">
+            <button class="boton">Enviar</button>
+          </form>
+        </div>
+        <div class="papel">
+          <h2>Avisos</h2>
+          <div id="avisos"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<script>
+  // Datos de las cartas: el gritón los incluye al servir la página.
+  const CARTAS = /*CARTAS_JSON*/{};
+  const NOMBRE_GRITO = { llena: "LLENA", linea: "LÍNEA", esquinas: "CUATRO ESQUINAS",
+                         centro: "CENTRITO", marco: "MARCO" };
+  const MIXTO = [["llena", "LLENA"], ["linea", "LÍNEA"],
+                 ["esquinas", "CUATRO ESQUINAS"], ["centro", "CENTRITO"]];
+
+  let token = null, nombre = "", tabla = null, marcadas = new Set(), cantadas = [], modo = "";
+  let terminado = false;
+  let premios = {};   // figura -> nombre del ganador (solo en modo mixto)
+  const $ = id => document.getElementById(id);
+
+  // Carta con su imagen; si el archivo no existe, muestra el número y el nombre.
+  function crearCarta(id, clase = "carta-img") {
+    const wrap = document.createElement("span");
+    wrap.className = "carta";
+    const img = document.createElement("img");
+    img.className = clase;
+    img.alt = CARTAS[id][0];
+    img.src = "/img/" + String(id).padStart(2, "0") + ".png";
+    img.onerror = () => wrap.classList.add("sin-img");
+    const fb = document.createElement("span");
+    fb.className = "fallback";
+    fb.textContent = id + "\n" + CARTAS[id][0];
+    wrap.append(img, fb);
+    return wrap;
+  }
+
+  function aviso(texto, clase = "") {
+    const d = document.createElement("div");
+    d.className = clase;
+    d.textContent = texto;
+    $("avisos").prepend(d);
+    while ($("avisos").children.length > 150) $("avisos").lastChild.remove();
+  }
+
+  async function entrar() {
+    const n = $("nombre").value.trim();
+    $("error-entrada").textContent = "";
+    try {
+      const r = await fetch("/api/unirse", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ nombre: n })
+      });
+      if (!r.ok) throw new Error("respuesta " + r.status);
+      const d = await r.json();
+      token = d.token;
+      nombre = d.nombre;
+    } catch (e) {
+      $("error-entrada").textContent = "No pude entrar. ¿Ya está corriendo el gritón y estás en la misma red?";
+      return;
+    }
+    $("entrada").hidden = true;
+    $("juego").hidden = false;
+    $("quien").textContent = "Tu tabla · " + nombre;
+    conectar();
+  }
+
+  // Pide los mensajes al gritón en bloque (espera hasta 20 s por cada pedido).
+  // No deja una conexión abierta eterna, así que aguanta datos móviles y túneles.
+  async function conectar() {
+    while (!terminado) {
+      try {
+        const r = await fetch("/api/mensajes?token=" + encodeURIComponent(token) + "&espera=20",
+                              { cache: "no-store" });
+        if (!r.ok) {
+          $("estado").textContent = "Desconectado";
+          aviso("Se cerró la sesión. Recarga la página para volver a entrar.", "error");
+          return;
+        }
+        $("estado").textContent = "● Conectado";
+        for (const m of await r.json()) procesar(m);
+      } catch (e) {
+        $("estado").textContent = "Reconectando…";
+        await new Promise(res => setTimeout(res, 2000));
+      }
+    }
+  }
+
+  async function enviar(mensaje) {
+    try {
+      const r = await fetch("/api/accion?token=" + encodeURIComponent(token), {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(mensaje)
+      });
+      if (!r.ok) aviso("Se perdió la conexión con el gritón.", "error");
+    } catch (e) {
+      aviso("No hay conexión con el gritón.", "error");
+    }
+  }
+
+  function procesar(m) {
+    switch (m.tipo) {
+      case "bienvenida":
+        aviso(m.texto);
+        break;
+      case "inicio":
+        tabla = m.tabla; marcadas = new Set(); cantadas = []; modo = m.modo; premios = {};
+        pintarGanadores();
+        $("modo").textContent = "Ronda " + m.ronda + " · Gana: " + m.nombre_modo;
+        pintarActual(null);
+        ponerGritos(); pintarTabla(); pintarHistorial();
+        aviso("¡Empezó la ronda " + m.ronda + "!");
+        break;
+      case "carta":
+        cantadas.push(m.id);
+        pintarActual(m);
+        pintarTabla(); pintarHistorial();
+        if (tabla && tabla.flat().includes(m.id)) {
+          aviso("¡La tienes! Toca " + CARTAS[m.id][0] + " en tu tabla.");
+        }
+        break;
+      case "marcado":
+        if (m.ok) { marcadas.add(m.id); pintarTabla(); }
+        else aviso(m.motivo, "error");
+        break;
+      case "premios":
+        premios = m.premios || {};
+        ponerGritos(); pintarGanadores();
+        break;
+      case "aviso":
+        aviso(m.texto);
+        break;
+      case "chat":
+        aviso(m.de + ": " + m.texto, "chat");
+        break;
+      case "fin":
+        tabla = null; ponerGritos(); pintarTabla();
+        if (m.ganador === nombre) aviso("¡¡LOTERÍA!! ¡Ganaste la ronda!");
+        else if (m.ganador) aviso(m.ganador + " ganó la ronda con " + m.cartas + " cartas.");
+        else aviso("Nadie ganó la llena. Espera la siguiente ronda.");
+        break;
+      case "adios":
+        aviso("El gritón terminó el juego. ¡Gracias por jugar!");
+        $("estado").textContent = "Terminado";
+        terminado = true;
+        break;
+    }
+  }
+
+  // Carta actual: imagen grande, nombre y dicho, siempre arriba.
+  function pintarActual(m) {
+    const img = $("actual-imagen");
+    img.innerHTML = "";
+    if (!m) {
+      img.innerHTML = '<div class="reverso">LOTERÍA</div>';
+      $("actual-numero").textContent = "";
+      $("actual-nombre").textContent = "Esperando la primera carta";
+      $("actual-dicho").textContent = "";
+      $("contador").textContent = "";
+      return;
+    }
+    img.appendChild(crearCarta(m.id));
+    $("actual-numero").textContent = "Carta " + m.numero + " de 54";
+    $("actual-nombre").textContent = CARTAS[m.id][0];
+    $("actual-dicho").textContent = "«" + CARTAS[m.id][1] + "»";
+    $("contador").textContent = m.numero + "/54";
+  }
+
+  function pintarTabla() {
+    const cont = $("tabla");
+    cont.innerHTML = "";
+    if (!tabla) return;
+    for (const fila of tabla) {
+      for (const id of fila) {
+        const marcada = marcadas.has(id);
+        const b = document.createElement("button");
+        b.className = "celda" + (marcada ? " marcada" : cantadas.includes(id) ? " cantada" : "");
+        b.appendChild(crearCarta(id));
+        const et = document.createElement("div");
+        et.className = "etiqueta";
+        et.textContent = CARTAS[id][0];
+        b.appendChild(et);
+        b.onclick = () => enviar({ tipo: "marcar", id: id });
+        cont.appendChild(b);
+      }
+    }
+  }
+
+  function pintarHistorial() {
+    const cont = $("historial");
+    cont.innerHTML = "";
+    cantadas.slice().reverse().forEach((id, i) => {
+      const d = document.createElement("div");
+      d.className = "mini" + (i === 0 ? " nueva" : "");
+      d.title = id + ". " + CARTAS[id][0];
+      d.appendChild(crearCarta(id));
+      cont.appendChild(d);
+    });
+    $("contador").textContent = cantadas.length ? cantadas.length + "/54" : "";
+  }
+
+  // Recuadro pequeño con quién ganó cada figura del modo mixto.
+  function pintarGanadores() {
+    const cont = $("ganadores");
+    cont.innerHTML = "";
+    if (modo !== "mixto") return;
+    for (const [fig, texto] of MIXTO) {
+      const fila = document.createElement("div");
+      fila.className = "fila-ganador";
+      const a = document.createElement("span");
+      a.textContent = texto;
+      const b = document.createElement("strong");
+      b.textContent = premios[fig] || "—";
+      fila.append(a, b);
+      cont.appendChild(fila);
+    }
+  }
+
+  function ponerGritos() {
+    const cont = $("gritos");
+    cont.innerHTML = "";
+    if (!tabla) return;
+    // Las figuras que ya tienen ganador desaparecen de los botones
+    const figuras = (modo === "mixto" ? MIXTO : [[modo, NOMBRE_GRITO[modo] || modo.toUpperCase()]])
+                      .filter(([fig]) => !(fig in premios));
+    for (const [fig, texto] of figuras) {
+      const b = document.createElement("button");
+      b.className = "boton";
+      b.textContent = "¡" + texto + "!";
+      b.onclick = () => enviar({
+        tipo: "loteria", figura: fig,
+        cartas: [...marcadas].sort((x, y) => x - y)
+      });
+      cont.appendChild(b);
+    }
+  }
+
+  $("btn-entrar").onclick = entrar;
+  $("nombre").addEventListener("keydown", e => { if (e.key === "Enter") entrar(); });
+  $("chat").addEventListener("submit", e => {
+    e.preventDefault();
+    const t = $("texto").value.trim();
+    if (t) { enviar({ tipo: "chat", texto: t }); $("texto").value = ""; }
+  });
+</script>
+</body>
+</html>
