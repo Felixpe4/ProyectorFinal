@@ -376,6 +376,15 @@ class ServidorLoteria:
             pass
         return {"ok": True}
 
+    def estado_jugador(self, jugador):
+        with self.candado:
+            tiene_tabla = jugador.tabla is not None
+            return {"tabla": jugador.tabla.a_lista() if tiene_tabla else None,
+                    "marcadas": jugador.tabla.marcadas_ids() if tiene_tabla else [],
+                    "cantadas": list(self.cantadas), "modo": self.modo,
+                    "nombre_modo": MODOS[self.modo][0], "ronda": self.ronda,
+                    "en_juego": self.en_juego, "premios": dict(self.premios)}
+
     def empezar_admin(self):
         if self.en_juego or not self.jugadores:
             return False
@@ -443,6 +452,8 @@ class ServidorLoteria:
                     self._admin_get(ruta)
                 elif ruta.path.startswith("/img/"):
                     self._imagen(ruta.path[5:])
+                elif ruta.path == "/api/estado":
+                    self._estado_jugador(ruta)
                 elif ruta.path == "/api/mensajes":
                     self._mensajes(ruta)
                 else:
@@ -509,6 +520,14 @@ class ServidorLoteria:
                     return self._json(404, {"error": "sin imagen"})
                 with open(ruta_img, "rb") as archivo:
                     self._responder(200, "image/png", archivo.read())
+
+            def _estado_jugador(self, ruta):
+                """Foto completa de la partida para este jugador (sirve para repararse)."""
+                token, jugador = self._jugador(ruta)
+                if jugador is None:
+                    return self._json(404, {"error": "sesión"})
+                jugador.visto = time.time()
+                self._json(200, srv.estado_jugador(jugador))
 
             def _mensajes(self, ruta):
                 """Entrega los mensajes pendientes; si no hay ninguno, espera hasta 'espera' s."""

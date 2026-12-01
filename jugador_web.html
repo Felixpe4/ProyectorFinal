@@ -113,7 +113,7 @@
   .celda.cantada { border-color: var(--oro); box-shadow: 0 0 0 3px var(--oro); }
   .celda.marcada { background: var(--verde-suave); border-color: var(--verde); box-shadow: 0 0 0 3px var(--verde); }
   .celda.marcada::after {
-    content: "✓"; position: absolute; top: 4px; right: 4px; width: 26px; height: 26px;
+    content: none; position: absolute; top: 4px; right: 4px; width: 26px; height: 26px;
     border-radius: 999px; background: var(--verde); color: #fff; font-weight: 800;
     display: flex; align-items: center; justify-content: center; border: 2px solid var(--tinta);
   }
@@ -128,6 +128,23 @@
   .ganadores:empty { display: none; }
   .fila-ganador { display: flex; justify-content: space-between; gap: 8px; padding: 3px 0; }
   .fila-ganador strong { color: var(--rojo); overflow-wrap: anywhere; text-align: right; }
+
+  /* Frijolito sobre las cartas marcadas */
+  .celda.marcada .carta { opacity: .6; filter: grayscale(.35); }
+  .frijol {
+    position: absolute; left: 50%; top: 50%; width: 46%; aspect-ratio: 1 / 1;
+    transform: translate(-50%, -50%); pointer-events: none;
+    border-radius: 50% 50% 48% 52% / 58% 58% 42% 42%;
+    background: radial-gradient(circle at 35% 30%, #a0603a 0%, #5a2a14 55%, #3a1a0c 100%);
+    box-shadow: inset -3px -4px 0 rgba(0, 0, 0, .35), 0 3px 6px rgba(0, 0, 0, .45);
+  }
+  .frijol.caer { animation: frijol-caer .6s cubic-bezier(.3, 1.4, .6, 1) both; }
+  @keyframes frijol-caer {
+    0%   { transform: translate(-50%, -420%) scale(.6); opacity: 0; }
+    60%  { transform: translate(-50%, -50%) scale(1.18, .84); opacity: 1; }
+    80%  { transform: translate(-50%, -50%) scale(.94, 1.06); }
+    100% { transform: translate(-50%, -50%) scale(1); opacity: 1; }
+  }
 
   /* Historial */
   .historial { display: flex; gap: 8px; overflow-x: auto; padding: 4px 2px 8px; }
@@ -266,6 +283,7 @@
   let token = null, nombre = "", tabla = null, marcadas = new Set(), cantadas = [], modo = "";
   let terminado = false;
   let premios = {};   // figura -> nombre del ganador (solo en modo mixto)
+  let animadas = new Set();   // cartas cuyo frijolito ya cayó (para no repetir la animación)
   const $ = id => document.getElementById(id);
 
   // Carta con su imagen; si el archivo no existe, muestra el número y el nombre.
@@ -317,11 +335,40 @@
 
   // Pide los mensajes al gritón en bloque (espera hasta 20 s por cada pedido).
   // No deja una conexión abierta eterna, así que aguanta datos móviles y túneles.
+  // Repara la página si se quedó atrás (por ejemplo, si no le llegó el inicio de una ronda nueva).
+  async function sincronizar() {
+    if (!token) return;
+    try {
+      const r = await fetch("/api/estado?token=" + encodeURIComponent(token), { cache: "no-store" });
+      if (!r.ok) return;
+      const s = await r.json();
+      if (!s.tabla) {
+        if (tabla) { tabla = null; ponerGritos(); pintarTabla(); }
+        return;
+      }
+      const igual = JSON.stringify(s.tabla) === JSON.stringify(tabla);
+      if (igual && s.cantadas.length === cantadas.length) return;
+      tabla = s.tabla; marcadas = new Set(s.marcadas); cantadas = s.cantadas.slice();
+      modo = s.modo; premios = s.premios || {}; animadas = new Set(s.marcadas);
+      $("modo").textContent = "Ronda " + s.ronda + " · Gana: " + s.nombre_modo;
+      if (cantadas.length) pintarActual({ id: cantadas[cantadas.length - 1], numero: cantadas.length });
+      else pintarActual(null);
+      ponerGritos(); pintarTabla(); pintarHistorial(); pintarGanadores();
+    } catch (e) {
+      // sin conexión: se vuelve a intentar en el siguiente ciclo
+    }
+  }
+
   async function conectar() {
+    sincronizar();
+    setInterval(sincronizar, 8000);
     while (!terminado) {
       try {
+        const ctl = new AbortController();
+        const corte = setTimeout(() => ctl.abort(), 25000);
         const r = await fetch("/api/mensajes?token=" + encodeURIComponent(token) + "&espera=20",
-                              { cache: "no-store" });
+                              { signal: ctl.signal, cache: "no-store" });
+        clearTimeout(corte);
         if (!r.ok) {
           $("estado").textContent = "Desconectado";
           aviso("Se cerró la sesión. Recarga la página para volver a entrar.", "error");
@@ -355,6 +402,7 @@
         break;
       case "inicio":
         tabla = m.tabla; marcadas = new Set(); cantadas = []; modo = m.modo; premios = {};
+        animadas = new Set();
         pintarGanadores();
         $("modo").textContent = "Ronda " + m.ronda + " · Gana: " + m.nombre_modo;
         pintarActual(null);
@@ -426,6 +474,13 @@
         const b = document.createElement("button");
         b.className = "celda" + (marcada ? " marcada" : cantadas.includes(id) ? " cantada" : "");
         b.appendChild(crearCarta(id));
+        if (marcada) {
+          // Frijolito encima de la carta; solo cae la primera vez que se marca
+          const frijol = document.createElement("span");
+          frijol.className = "frijol" + (animadas.has(id) ? "" : " caer");
+          animadas.add(id);
+          b.appendChild(frijol);
+        }
         const et = document.createElement("div");
         et.className = "etiqueta";
         et.textContent = CARTAS[id][0];
